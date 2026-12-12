@@ -1,11 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const { WebSocket } = require('ws');
 const { generateCards, validateBingo, formatBall } = require('../src/bingo');
 const { formatAmharicCall, numberToAmharic } = require('../public/amharic');
 const { InMemoryDB } = require('../src/db');
 const { createDatabaseFromEnv, MySQLDB } = require('../src/createDb');
 const { GameManager, PHASES } = require('../src/gameManager');
+const { verifyTelegramWebAppInitData } = require('../src/telegramBot');
 const { createBingoServer } = require('../server');
 
 test('generates 100 unique valid 5x5 Bingo cards', () => {
@@ -298,22 +300,24 @@ test('End-to-end HTTP auth + WebSocket multiplayer round with 10 ETB pot and 10%
         'Content-Type': 'application/json',
         Authorization: `Bearer ${reg2.token}`
       },
-      body: JSON.stringify({ amount: 10 })
+      body: JSON.stringify({ amount: 10, accountNumber: '0911000000', accountName: 'Player Two' })
     });
     assert.equal(p2Withdraw.status, 400);
 
-    // PlayerOne CAN withdraw their 18 ETB winnings
+    // PlayerOne CAN withdraw their 18 ETB winnings (creates PENDING withdrawal)
     const p1Withdraw = await fetch(`${baseUrl}/api/withdraw`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${reg1.token}`
       },
-      body: JSON.stringify({ amount: 18 })
+      body: JSON.stringify({ amount: 18, accountNumber: '0911223344', accountName: 'Player One' })
     }).then((r) => r.json());
     assert.equal(p1Withdraw.ok, true);
     assert.equal(p1Withdraw.balance, 0);
     assert.equal(p1Withdraw.bonusBalance, 90);
+    assert.equal(p1Withdraw.transaction.status, 'PENDING');
+    assert.equal(p1Withdraw.transaction.type, 'WITHDRAW');
 
     assert.ok(formatBall(state2.latest.drawnNumbers[0]).includes('-'));
   } finally {
@@ -366,5 +370,133 @@ test('Insufficient funds cannot select a card and releaseCard never inflates bal
     assert.equal(db.getUserById(u.id).bonusBalance, 5);
   } finally {
     gm.destroy();
+  }
+});
+
+test('Telegram registration, screenshot deposit (nullable txId), pending withdrawal, and admin approval/rejection', async () => {
+  const botToken = '123456:TEST_BOT_TOKEN';
+  const adminSecret = 'super-secret-admin';
+  const srv = createBingoServer({
+    port: 0,
+    initialBalance: 0,
+    registerBonus: 100,
+    telegramBotToken: botToken,
+    adminSecret,
+    startTelegramBot: false
+  });
+
+  const { port } = await srv.start();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Telegram contact registration
+    const tgReg = await fetch(`${baseUrl}/api/register/telegram`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        telegramId: '987654321',
+        phoneNumber: '+251911223344',
+        username: 'Abebe'
+      })
+    }).then((r) => r.json());
+
+    assert.equal(tgReg.ok, true);
+    assert.equal(tgReg.user.phoneNumber, '+251911223344');
+    assert.equal(tgReg.user.bonusBalance, 100);
+    assert.equal(tgReg.user.balance, 0);
+
+    // 2. Verify Telegram WebApp initData HMAC authentication
+    const userJson = JSON.stringify({ id: 987654321, first_name: 'Abebe' });
+    const params = new URLSearchParams({ auth_date: '1700000000', user: userJson });
+    const dataCheckString = Array.from(params.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}=${v}`)
+      .join('\n');
+    const secretKey = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
+    const hash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+    params.set('hash', hash);
+
+    const verified = verifyTelegramWebAppInitData(params.toString(), botToken);
+    assert.equal(verified.ok, true);
+
+    const webAppAuth = await fetch(`${baseUrl}/api/auth/telegram-webapp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ initData: params.toString() })
+    }).then((r) => r.json());
+    assert.equal(webAppAuth.ok, true);
+    assert.equal(webAppAuth.user.id, tgReg.user.id);
+
+    // 3. Deposit with multipart/form-data screenshot and null transactionId
+    const form = new FormData();
+    form.append('amount', '250');
+    form.append('screenshot', new Blob(['fake-png-bytes'], { type: 'image/png' }), 'receipt.png');
+
+    const depRes = await fetch(`${baseUrl}/api/deposit`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${webAppAuth.token}` },
+      body: form
+    }).then((r) => r.json());
+
+    assert.equal(depRes.ok, true);
+    assert.equal(depRes.balance, 250);
+    assert.equal(depRes.transaction.type, 'DEPOSIT');
+    assert.equal(depRes.transaction.transactionId, null);
+
+    // 4. Withdraw 100 ETB -> PENDING, deducts balance immediately
+    const w1 = await fetch(`${baseUrl}/api/withdraw`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${webAppAuth.token}`
+      },
+      body: JSON.stringify({ amount: 100, accountNumber: '1000123456', accountName: 'Abebe Bikila' })
+    }).then((r) => r.json());
+
+    assert.equal(w1.ok, true);
+    assert.equal(w1.balance, 150);
+    assert.equal(w1.transaction.status, 'PENDING');
+    assert.equal(w1.transaction.accountNumber, '1000123456');
+
+    // 5. Admin lists pending withdrawals and approves
+    const listRes = await fetch(`${baseUrl}/api/admin/withdrawals?status=PENDING`, {
+      headers: { 'x-admin-secret': adminSecret }
+    }).then((r) => r.json());
+    assert.equal(listRes.ok, true);
+    assert.equal(listRes.withdrawals.length, 1);
+    assert.equal(listRes.withdrawals[0].id, w1.transaction.id);
+
+    const approveRes = await fetch(`${baseUrl}/api/admin/withdrawals/${w1.transaction.id}/approve`, {
+      method: 'POST',
+      headers: { 'x-admin-secret': adminSecret }
+    }).then((r) => r.json());
+    assert.equal(approveRes.ok, true);
+    assert.equal(approveRes.transaction.status, 'APPROVED');
+
+    // 6. Second withdrawal rejected -> refunds 50 ETB back to balance
+    const w2 = await fetch(`${baseUrl}/api/withdraw`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${webAppAuth.token}`
+      },
+      body: JSON.stringify({ amount: 50, accountNumber: '1000123456', accountName: 'Abebe Bikila' })
+    }).then((r) => r.json());
+    assert.equal(w2.balance, 100);
+
+    const rejectRes = await fetch(`${baseUrl}/api/admin/withdrawals/${w2.transaction.id}/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-secret': adminSecret },
+      body: JSON.stringify({ reason: 'Invalid account' })
+    }).then((r) => r.json());
+    assert.equal(rejectRes.ok, true);
+    assert.equal(rejectRes.transaction.status, 'REJECTED');
+
+    const meRes = await fetch(`${baseUrl}/api/me`, {
+      headers: { Authorization: `Bearer ${webAppAuth.token}` }
+    }).then((r) => r.json());
+    assert.equal(meRes.user.balance, 150);
+  } finally {
+    await srv.stop();
   }
 });

@@ -2,9 +2,12 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const express = require('express');
+const multer = require('multer');
 const { WebSocketServer, WebSocket } = require('ws');
 const { createDatabaseFromEnv } = require('./src/createDb');
+const { validateDeposit } = require('./src/depositValidator');
 const { GameManager } = require('./src/gameManager');
+const { TelegramBingoBot, verifyTelegramWebAppInitData } = require('./src/telegramBot');
 
 const envPath = path.join(__dirname, '.env');
 if (fs.existsSync(envPath) && typeof process.loadEnvFile === 'function') {
@@ -61,8 +64,26 @@ function createBingoServer(options = {}) {
   });
 
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '5mb' }));
   app.use(express.static(path.join(__dirname, 'public')));
+
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024 }
+  });
+
+  const adminSecret = options.adminSecret ?? (process.env.ADMIN_SECRET || 'admin1234');
+  const botToken = options.telegramBotToken ?? (process.env.TELEGRAM_BOT_TOKEN || '');
+  const botApiSecret = options.botApiSecret ?? (process.env.BOT_API_SECRET || '');
+
+  const telegramBot = new TelegramBingoBot({
+    token: botToken,
+    webAppUrl: options.webAppUrl ?? (process.env.WEBAPP_URL || ''),
+    supportContact: options.supportContact ?? (process.env.SUPPORT_CONTACT || 'Contact @support for help.'),
+    depositInstructions: options.depositInstructions ?? (process.env.DEPOSIT_INSTRUCTIONS || ''),
+    db,
+    onBalanceUpdated: () => broadcastState('BALANCE_UPDATED')
+  });
 
   function extractToken(req) {
     const auth = req.headers.authorization || '';
@@ -70,6 +91,14 @@ function createBingoServer(options = {}) {
       return auth.slice(7).trim();
     }
     return null;
+  }
+
+  function requireAdmin(req, res, next) {
+    const provided = req.headers['x-admin-secret'] || req.query.secret || '';
+    if (!adminSecret || provided !== adminSecret) {
+      return res.status(401).json({ ok: false, reason: 'Invalid admin secret.' });
+    }
+    return next();
   }
 
   app.post('/api/register', async (req, res) => {
@@ -106,14 +135,85 @@ function createBingoServer(options = {}) {
     return res.json({ ok: true, user: db.sanitizeUser(user) });
   });
 
-  app.post('/api/deposit', async (req, res) => {
+  app.post('/api/register/telegram', async (req, res) => {
+    try {
+      if (botApiSecret && req.headers['x-bot-secret'] !== botApiSecret) {
+        return res.status(401).json({ ok: false, reason: 'Unauthorized bot request.' });
+      }
+      const { telegramId, phoneNumber, username } = req.body || {};
+      const result = await db.registerFromTelegram({ telegramId, phoneNumber, username });
+      if (!result.ok) {
+        return res.status(400).json(result);
+      }
+      return res.status(result.alreadyRegistered ? 200 : 201).json(result);
+    } catch (err) {
+      return res.status(500).json({ ok: false, reason: err.message });
+    }
+  });
+
+  app.post('/api/auth/telegram-webapp', async (req, res) => {
+    try {
+      const { initData } = req.body || {};
+      const verified = verifyTelegramWebAppInitData(initData, botToken);
+      if (!verified.ok) {
+        return res.status(401).json(verified);
+      }
+      const user = await db.getUserByTelegramId(verified.tgUser.id);
+      if (!user) {
+        return res.status(404).json({
+          ok: false,
+          reason: 'Account not registered yet. Please tap Register in the Telegram bot first.'
+        });
+      }
+      const token = await db.issueToken(user.id);
+      return res.json({ ok: true, token, user: db.sanitizeUser(user) });
+    } catch (err) {
+      return res.status(500).json({ ok: false, reason: err.message });
+    }
+  });
+
+  app.post('/api/deposit', upload.single('screenshot'), async (req, res) => {
     try {
       const user = await db.getUserByToken(extractToken(req));
       if (!user) {
         return res.status(401).json({ ok: false, reason: 'Unauthorized' });
       }
-      const { amount } = req.body || {};
-      const result = await db.deposit(user.id, amount);
+      const amount = Number(req.body?.amount);
+      const transactionId = req.body?.transactionId ? String(req.body.transactionId).trim() : null;
+      const screenshot = req.file
+        ? {
+            originalname: req.file.originalname,
+            mimetype: req.file.mimetype,
+            size: req.file.size,
+            buffer: req.file.buffer
+          }
+        : req.body?.screenshot || null;
+
+      if (!screenshot) {
+        return res.status(400).json({ ok: false, reason: 'Receipt screenshot is required.' });
+      }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ ok: false, reason: 'Valid positive deposit amount is required.' });
+      }
+
+      const validation = await validateDeposit({
+        screenshot,
+        transactionId,
+        amount,
+        userId: user.id
+      });
+      if (!validation || !validation.valid) {
+        return res.status(400).json({
+          ok: false,
+          reason: validation?.reason || 'Deposit validation failed.'
+        });
+      }
+
+      const screenshotRef = req.file
+        ? `upload:${req.file.originalname} (${req.file.size}b)`
+        : String(screenshot).slice(0, 250);
+
+      const result = await db.deposit(user.id, amount, { transactionId, screenshotRef });
       if (!result.ok) {
         return res.status(400).json(result);
       }
@@ -121,6 +221,7 @@ function createBingoServer(options = {}) {
       const updated = db.getUserById(user.id);
       return res.json({
         ok: true,
+        transaction: result.transaction,
         balance: result.balance,
         bonusBalance: result.bonusBalance,
         totalBalance: result.totalBalance,
@@ -137,8 +238,14 @@ function createBingoServer(options = {}) {
       if (!user) {
         return res.status(401).json({ ok: false, reason: 'Unauthorized' });
       }
-      const { amount } = req.body || {};
-      const result = await db.withdraw(user.id, amount);
+      const { amount, accountNumber, accountName } = req.body || {};
+      if (!accountNumber || String(accountNumber).trim().length < 3) {
+        return res.status(400).json({ ok: false, reason: 'Valid account number is required.' });
+      }
+      if (!accountName || String(accountName).trim().length < 2) {
+        return res.status(400).json({ ok: false, reason: 'Account holder name is required.' });
+      }
+      const result = await db.withdraw(user.id, amount, { accountNumber, accountName });
       if (!result.ok) {
         return res.status(400).json(result);
       }
@@ -146,6 +253,7 @@ function createBingoServer(options = {}) {
       const updated = db.getUserById(user.id);
       return res.json({
         ok: true,
+        transaction: result.transaction,
         balance: result.balance,
         bonusBalance: result.bonusBalance,
         totalBalance: result.totalBalance,
@@ -154,6 +262,57 @@ function createBingoServer(options = {}) {
     } catch (err) {
       return res.status(500).json({ ok: false, reason: err.message });
     }
+  });
+
+  app.get('/api/transactions', async (req, res) => {
+    const user = await db.getUserByToken(extractToken(req));
+    if (!user) {
+      return res.status(401).json({ ok: false, reason: 'Unauthorized' });
+    }
+    const transactions = await db.getUserTransactions(user.id, 20);
+    return res.json({ ok: true, transactions });
+  });
+
+  app.get('/api/admin/withdrawals', requireAdmin, async (req, res) => {
+    const status = String(req.query.status || 'PENDING').toUpperCase();
+    const withdrawals = await db.listWithdrawals(status);
+    return res.json({
+      ok: true,
+      houseBalance: db.houseBalance,
+      withdrawals
+    });
+  });
+
+  app.post('/api/admin/withdrawals/:id/approve', requireAdmin, async (req, res) => {
+    const result = await db.approveWithdrawal(req.params.id);
+    if (!result.ok) {
+      return res.status(400).json(result);
+    }
+    const tx = result.transaction;
+    if (tx.telegramId) {
+      await telegramBot.notifyUser(
+        tx.telegramId,
+        `✅ <b>Withdrawal Approved!</b>\nAmount: <b>${tx.amountAbs.toFixed(2)} ETB</b>\nAccount: <b>${tx.accountNumber || ''}</b> (${tx.accountName || ''})\nFunds have been sent!`
+      );
+    }
+    return res.json(result);
+  });
+
+  app.post('/api/admin/withdrawals/:id/reject', requireAdmin, async (req, res) => {
+    const reason = String(req.body?.reason || 'Rejected by admin');
+    const result = await db.rejectWithdrawal(req.params.id, reason);
+    if (!result.ok) {
+      return res.status(400).json(result);
+    }
+    broadcastState('BALANCE_UPDATED');
+    const tx = result.transaction;
+    if (tx.telegramId) {
+      await telegramBot.notifyUser(
+        tx.telegramId,
+        `❌ <b>Withdrawal Rejected & Refunded</b>\nAmount: <b>${tx.amountAbs.toFixed(2)} ETB</b> returned to your Cash balance.\nReason: ${reason}`
+      );
+    }
+    return res.json(result);
   });
 
   app.get('/health', (_req, res) => {
@@ -304,15 +463,19 @@ function createBingoServer(options = {}) {
     if (typeof db.init === 'function') {
       await db.init();
     }
+    if (botToken && options.startTelegramBot !== false) {
+      telegramBot.start();
+    }
     return new Promise((resolve) => {
       server.listen(port, () => {
         const address = server.address();
-        resolve({ server, wss, game, db, port: address.port });
+        resolve({ server, wss, game, db, telegramBot, port: address.port });
       });
     });
   }
 
   function stop() {
+    telegramBot.stop();
     return new Promise((resolve) => {
       game.destroy();
       for (const client of wss.clients) {

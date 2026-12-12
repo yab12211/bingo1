@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Royal Bingo 75 — Admin Withdrawals</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <style>
+    .admin-wrap { max-width: 1100px; margin: 28px auto; padding: 0 20px; }
+    .admin-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .admin-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .tx-table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border-gold); border-radius: 14px; overflow: hidden; }
+    .tx-table th, .tx-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+    .tx-table th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; background: var(--surface-2); }
+    .status-pill { padding: 3px 9px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; }
+    .status-PENDING { background: rgba(245, 158, 11, 0.22); color: #fde68a; }
+    .status-APPROVED { background: rgba(16, 185, 129, 0.22); color: #6ee7b7; }
+    .status-REJECTED { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+    .row-actions { display: flex; gap: 6px; }
+  </style>
+</head>
+<body>
+  <div class="admin-wrap">
+    <div class="admin-bar">
+      <div>
+        <h1 style="margin:0;font-family:Outfit,sans-serif;">Admin Withdrawal Queue</h1>
+        <p class="subtitle" id="houseBalText">House Balance: -- ETB</p>
+      </div>
+      <div class="admin-controls">
+        <input id="secretInput" type="password" placeholder="Admin Secret" />
+        <select id="statusFilter" style="background:var(--bg);color:var(--text);border:1px solid var(--border);padding:9px 12px;border-radius:10px;">
+          <option value="PENDING">PENDING</option>
+          <option value="APPROVED">APPROVED</option>
+          <option value="REJECTED">REJECTED</option>
+          <option value="ALL">ALL</option>
+        </select>
+        <button id="loadBtn" class="btn btn-gold" type="button">Load Queue</button>
+      </div>
+    </div>
+
+    <div id="adminMsg" style="margin-bottom:12px;color:#fca5a5;"></div>
+
+    <table class="tx-table">
+      <thead>
+        <tr>
+          <th>User</th>
+          <th>Phone</th>
+          <th>Amount (ETB)</th>
+          <th>Account Number</th>
+          <th>Account Name</th>
+          <th>Status</th>
+          <th>Requested</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="txBody">
+        <tr><td colspan="8" style="color:var(--muted);">Enter Admin Secret and click Load Queue.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    const secretInput = document.getElementById('secretInput');
+    const statusFilter = document.getElementById('statusFilter');
+    const loadBtn = document.getElementById('loadBtn');
+    const txBody = document.getElementById('txBody');
+    const adminMsg = document.getElementById('adminMsg');
+    const houseBalText = document.getElementById('houseBalText');
+
+    secretInput.value = sessionStorage.getItem('bingo_admin_secret') || '';
+
+    async function loadWithdrawals() {
+      adminMsg.textContent = '';
+      const secret = secretInput.value.trim();
+      if (!secret) {
+        adminMsg.textContent = 'Please enter ADMIN_SECRET.';
+        return;
+      }
+      sessionStorage.setItem('bingo_admin_secret', secret);
+      const res = await fetch(`/api/admin/withdrawals?status=${encodeURIComponent(statusFilter.value)}`, {
+        headers: { 'x-admin-secret': secret }
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        adminMsg.textContent = data.reason || 'Failed to load.';
+        return;
+      }
+
+      houseBalText.textContent = `House Balance: ${Number(data.houseBalance || 0).toFixed(2)} ETB`;
+      if (!data.withdrawals.length) {
+        txBody.innerHTML = '<tr><td colspan="8" style="color:var(--muted);">No withdrawals found.</td></tr>';
+        return;
+      }
+
+      txBody.innerHTML = '';
+      for (const w of data.withdrawals) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong></strong></td>
+          <td></td>
+          <td><strong>${w.amountAbs.toFixed(2)} ETB</strong></td>
+          <td></td>
+          <td></td>
+          <td><span class="status-pill status-${w.status}">${w.status}</span></td>
+          <td>${new Date(w.time).toLocaleString()}</td>
+          <td class="row-actions"></td>
+        `;
+        tr.children[0].querySelector('strong').textContent = w.username || 'Unknown';
+        tr.children[1].textContent = w.phoneNumber || '—';
+        tr.children[3].textContent = w.accountNumber || '—';
+        tr.children[4].textContent = w.accountName || '—';
+
+        const actions = tr.querySelector('.row-actions');
+        if (w.status === 'PENDING') {
+          const appBtn = document.createElement('button');
+          appBtn.className = 'btn btn-gold btn-xs';
+          appBtn.textContent = 'Approve (Sent)';
+          appBtn.onclick = async () => {
+            await fetch(`/api/admin/withdrawals/${w.id}/approve`, {
+              method: 'POST',
+              headers: { 'x-admin-secret': secret }
+            });
+            loadWithdrawals();
+          };
+
+          const rejBtn = document.createElement('button');
+          rejBtn.className = 'btn btn-ghost btn-xs';
+          rejBtn.textContent = 'Reject & Refund';
+          rejBtn.onclick = async () => {
+            await fetch(`/api/admin/withdrawals/${w.id}/reject`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-admin-secret': secret },
+              body: JSON.stringify({ reason: 'Rejected by admin' })
+            });
+            loadWithdrawals();
+          };
+
+          actions.appendChild(appBtn);
+          actions.appendChild(rejBtn);
+        } else {
+          actions.textContent = '—';
+        }
+
+        txBody.appendChild(tr);
+      }
+    }
+
+    loadBtn.addEventListener('click', loadWithdrawals);
+    statusFilter.addEventListener('change', loadWithdrawals);
+  </script>
+</body>
+</html>

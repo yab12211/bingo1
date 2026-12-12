@@ -2,10 +2,12 @@ const crypto = require('crypto');
 
 class InMemoryDB {
   constructor(options = {}) {
-    this.initialBalance = options.initialBalance ?? 0; // withdrawable starting balance
-    this.registerBonus = options.registerBonus ?? 100; // unwithdrawable registration bonus
+    this.initialBalance = options.initialBalance ?? 0;
+    this.registerBonus = options.registerBonus ?? 100;
     this.usersById = new Map();
     this.usersByUsername = new Map();
+    this.usersByTelegramId = new Map();
+    this.usersByPhone = new Map();
     this.sessions = new Map();
     this.houseBalance = 0;
     this.transactions = [];
@@ -31,18 +33,47 @@ class InMemoryDB {
     return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(originalHash, 'hex'));
   }
 
-  recordTx(type, amount, userId = null, note = '') {
-    this.transactions.unshift({
+  recordTx(type, amount, userId = null, note = '', extra = {}) {
+    const tx = {
       id: crypto.randomUUID(),
       time: Date.now(),
       type,
+      status: extra.status || 'COMPLETED',
       amount: Number(amount.toFixed(2)),
       userId,
+      transactionId: extra.transactionId ?? null,
+      screenshotRef: extra.screenshotRef ?? null,
+      accountNumber: extra.accountNumber ?? null,
+      accountName: extra.accountName ?? null,
       note
-    });
-    if (this.transactions.length > 100) {
-      this.transactions.length = 100;
+    };
+    this.transactions.unshift(tx);
+    if (this.transactions.length > 500) {
+      this.transactions.length = 500;
     }
+    return tx;
+  }
+
+  sanitizeUser(user) {
+    if (!user) return null;
+    const balance = Number((user.balance || 0).toFixed(2));
+    const bonusBalance = Number((user.bonusBalance || 0).toFixed(2));
+    return {
+      id: user.id,
+      username: user.username,
+      phoneNumber: user.phoneNumber || null,
+      telegramId: user.telegramId || null,
+      balance,
+      bonusBalance,
+      totalBalance: Number((balance + bonusBalance).toFixed(2)),
+      createdAt: user.createdAt
+    };
+  }
+
+  issueToken(userId) {
+    const token = crypto.randomUUID();
+    this.sessions.set(token, userId);
+    return token;
   }
 
   register(username, password) {
@@ -63,6 +94,8 @@ class InMemoryDB {
     const user = {
       id,
       username: cleanUsername,
+      phoneNumber: null,
+      telegramId: null,
       passwordHash: this.hashPassword(password),
       balance: Number(this.initialBalance),
       bonusBalance: Number(this.registerBonus),
@@ -80,12 +113,71 @@ class InMemoryDB {
       );
     }
 
-    const token = crypto.randomUUID();
-    this.sessions.set(token, id);
+    const token = this.issueToken(id);
+    return { ok: true, token, user: this.sanitizeUser(user) };
+  }
+
+  registerFromTelegram({ telegramId, phoneNumber, username }) {
+    const tgId = String(telegramId || '').trim();
+    const phone = String(phoneNumber || '').trim();
+    if (!tgId) return { ok: false, reason: 'Telegram ID is required.' };
+    if (!phone) return { ok: false, reason: 'Phone number from Telegram contact is required.' };
+
+    const existingTgUserId = this.usersByTelegramId.get(tgId);
+    if (existingTgUserId) {
+      const existing = this.usersById.get(existingTgUserId);
+      return {
+        ok: true,
+        alreadyRegistered: true,
+        token: this.issueToken(existing.id),
+        user: this.sanitizeUser(existing)
+      };
+    }
+
+    if (this.usersByPhone.has(phone)) {
+      return { ok: false, reason: 'This phone number is already registered.' };
+    }
+
+    let baseName = String(username || '').trim().replace(/[^a-zA-Z0-9_]/g, '').slice(0, 18);
+    if (baseName.length < 2) {
+      baseName = `tg_${tgId.slice(-6)}`;
+    }
+    let finalName = baseName;
+    let suffix = 1;
+    while (this.usersByUsername.has(finalName.toLowerCase())) {
+      finalName = `${baseName.slice(0, 18)}_${suffix++}`;
+    }
+
+    const id = crypto.randomUUID();
+    const user = {
+      id,
+      username: finalName,
+      phoneNumber: phone,
+      telegramId: tgId,
+      passwordHash: this.hashPassword(crypto.randomBytes(16).toString('hex')),
+      balance: Number(this.initialBalance),
+      bonusBalance: Number(this.registerBonus),
+      createdAt: Date.now()
+    };
+
+    this.usersById.set(id, user);
+    this.usersByUsername.set(finalName.toLowerCase(), id);
+    this.usersByTelegramId.set(tgId, id);
+    this.usersByPhone.set(phone, id);
+
+    if (this.registerBonus > 0) {
+      this.recordTx(
+        'REGISTER_BONUS',
+        this.registerBonus,
+        id,
+        `Unwithdrawable registration bonus for ${finalName}`
+      );
+    }
 
     return {
       ok: true,
-      token,
+      alreadyRegistered: false,
+      token: this.issueToken(id),
       user: this.sanitizeUser(user)
     };
   }
@@ -102,14 +194,7 @@ class InMemoryDB {
       return { ok: false, reason: 'Invalid username or password.' };
     }
 
-    const token = crypto.randomUUID();
-    this.sessions.set(token, user.id);
-
-    return {
-      ok: true,
-      token,
-      user: this.sanitizeUser(user)
-    };
+    return { ok: true, token: this.issueToken(user.id), user: this.sanitizeUser(user) };
   }
 
   getUserByToken(token) {
@@ -123,38 +208,34 @@ class InMemoryDB {
     return this.usersById.get(userId) || null;
   }
 
-  sanitizeUser(user) {
-    if (!user) return null;
-    const balance = Number((user.balance || 0).toFixed(2));
-    const bonusBalance = Number((user.bonusBalance || 0).toFixed(2));
-    return {
-      id: user.id,
-      username: user.username,
-      balance,
-      bonusBalance,
-      totalBalance: Number((balance + bonusBalance).toFixed(2)),
-      createdAt: user.createdAt
-    };
+  getUserByTelegramId(telegramId) {
+    const userId = this.usersByTelegramId.get(String(telegramId || '').trim());
+    return userId ? this.usersById.get(userId) || null : null;
   }
 
-  deposit(userId, amount) {
+  deposit(userId, amount, meta = {}) {
     const user = this.usersById.get(userId);
     const num = Number(amount);
     if (!user) return { ok: false, reason: 'User not found.' };
-    if (!Number.isFinite(num) || num <= 0 || num > 10000) {
-      return { ok: false, reason: 'Deposit amount must be between 1 and 10,000 ETB.' };
+    if (!Number.isFinite(num) || num <= 0 || num > 100000) {
+      return { ok: false, reason: 'Deposit amount must be between 1 and 100,000 ETB.' };
     }
     user.balance = Number((user.balance + num).toFixed(2));
-    this.recordTx('DEPOSIT', num, userId, `${user.username} deposited ${num} ETB`);
+    const tx = this.recordTx('DEPOSIT', num, userId, `${user.username} deposited ${num} ETB`, {
+      status: 'APPROVED',
+      transactionId: meta.transactionId ?? null,
+      screenshotRef: meta.screenshotRef ?? null
+    });
     return {
       ok: true,
+      transaction: tx,
       balance: user.balance,
       bonusBalance: user.bonusBalance,
       totalBalance: Number((user.balance + user.bonusBalance).toFixed(2))
     };
   }
 
-  withdraw(userId, amount) {
+  withdraw(userId, amount, meta = {}) {
     const user = this.usersById.get(userId);
     const num = Number(amount);
     if (!user) return { ok: false, reason: 'User not found.' };
@@ -167,13 +248,82 @@ class InMemoryDB {
         reason: `Insufficient withdrawable balance (${user.balance.toFixed(2)} ETB). Bonus (${user.bonusBalance.toFixed(2)} ETB) is unwithdrawable.`
       };
     }
+
     user.balance = Number((user.balance - num).toFixed(2));
-    this.recordTx('WITHDRAW', -num, userId, `${user.username} withdrew ${num} ETB`);
+    const tx = this.recordTx('WITHDRAW', -num, userId, `Withdrawal request (${meta.accountName || user.username})`, {
+      status: 'PENDING',
+      accountNumber: meta.accountNumber ? String(meta.accountNumber).trim() : null,
+      accountName: meta.accountName ? String(meta.accountName).trim() : null
+    });
+
     return {
       ok: true,
+      transaction: tx,
       balance: user.balance,
       bonusBalance: user.bonusBalance,
       totalBalance: Number((user.balance + user.bonusBalance).toFixed(2))
+    };
+  }
+
+  getUserTransactions(userId, limit = 15) {
+    return this.transactions.filter((tx) => tx.userId === userId).slice(0, limit);
+  }
+
+  listWithdrawals(status = 'PENDING') {
+    return this.transactions
+      .filter((tx) => tx.type === 'WITHDRAW' && (!status || status === 'ALL' || tx.status === status))
+      .map((tx) => {
+        const u = this.usersById.get(tx.userId);
+        return {
+          ...tx,
+          amountAbs: Number(Math.abs(tx.amount).toFixed(2)),
+          username: u ? u.username : 'Unknown',
+          phoneNumber: u ? u.phoneNumber : null,
+          telegramId: u ? u.telegramId : null
+        };
+      });
+  }
+
+  approveWithdrawal(txId) {
+    const tx = this.transactions.find((t) => t.id === txId && t.type === 'WITHDRAW');
+    if (!tx) return { ok: false, reason: 'Withdrawal transaction not found.' };
+    if (tx.status !== 'PENDING') {
+      return { ok: false, reason: `Withdrawal is already ${tx.status}.` };
+    }
+    tx.status = 'APPROVED';
+    const u = this.usersById.get(tx.userId);
+    return {
+      ok: true,
+      transaction: {
+        ...tx,
+        amountAbs: Number(Math.abs(tx.amount).toFixed(2)),
+        username: u ? u.username : 'Unknown',
+        telegramId: u ? u.telegramId : null
+      }
+    };
+  }
+
+  rejectWithdrawal(txId, reason = 'Rejected by admin') {
+    const tx = this.transactions.find((t) => t.id === txId && t.type === 'WITHDRAW');
+    if (!tx) return { ok: false, reason: 'Withdrawal transaction not found.' };
+    if (tx.status !== 'PENDING') {
+      return { ok: false, reason: `Withdrawal is already ${tx.status}.` };
+    }
+    tx.status = 'REJECTED';
+    const refundAmount = Number(Math.abs(tx.amount).toFixed(2));
+    const u = this.usersById.get(tx.userId);
+    if (u) {
+      u.balance = Number((u.balance + refundAmount).toFixed(2));
+      this.recordTx('REFUND', refundAmount, u.id, `Withdrawal rejected & refunded: ${reason}`);
+    }
+    return {
+      ok: true,
+      transaction: {
+        ...tx,
+        amountAbs: refundAmount,
+        username: u ? u.username : 'Unknown',
+        telegramId: u ? u.telegramId : null
+      }
     };
   }
 
@@ -188,7 +338,6 @@ class InMemoryDB {
       };
     }
 
-    // Spend unwithdrawable bonus first, then real withdrawable balance
     const bonusUsed = Number(Math.min(user.bonusBalance, amount).toFixed(2));
     const realUsed = Number((amount - bonusUsed).toFixed(2));
 
@@ -244,7 +393,6 @@ class InMemoryDB {
     const winVal = Number(winnerAmount.toFixed(2));
     const houseVal = Number(houseCut.toFixed(2));
 
-    // Winnings go to real withdrawable balance
     user.balance = Number((user.balance + winVal).toFixed(2));
     this.houseBalance = Number((this.houseBalance + houseVal).toFixed(2));
 

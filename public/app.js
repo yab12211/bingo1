@@ -27,7 +27,6 @@
     timerValue: document.getElementById('timerValue'),
     balanceDisplay: document.getElementById('balanceDisplay'),
     bonusDisplay: document.getElementById('bonusDisplay'),
-    depositBtn: document.getElementById('depositBtn'),
     soundToggleBtn: document.getElementById('soundToggleBtn'),
     voiceToggleBtn: document.getElementById('voiceToggleBtn'),
     connDot: document.getElementById('connDot'),
@@ -282,9 +281,31 @@
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}`);
 
-    ws.addEventListener('open', () => {
+    ws.addEventListener('open', async () => {
       els.connDot.classList.add('online');
-      const token = sessionStorage.getItem('bingo_auth_token');
+      let token = sessionStorage.getItem('bingo_auth_token');
+
+      if (!token && window.Telegram?.WebApp?.initData) {
+        try {
+          window.Telegram.WebApp.ready();
+          window.Telegram.WebApp.expand();
+          const res = await fetch('/api/auth/telegram-webapp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ initData: window.Telegram.WebApp.initData })
+          });
+          const data = await res.json();
+          if (res.ok && data.ok && data.token) {
+            token = data.token;
+            sessionStorage.setItem('bingo_auth_token', token);
+          } else if (data.reason) {
+            showAuthModal(data.reason);
+          }
+        } catch {
+          // Fallback to manual login modal if offline
+        }
+      }
+
       if (token) {
         send({ type: 'JOIN', token });
       }
@@ -584,7 +605,7 @@
       : isOther
       ? 'This card is already taken by another player. Go back to pick another card.'
       : hasInsufficientFunds
-      ? `You need ${entryFee} ETB to join (current total: ${totalBal.toFixed(2)} ETB). Top up +50 ETB to play.`
+      ? `You need ${entryFee} ETB to join (current total: ${totalBal.toFixed(2)} ETB). Deposit via the Telegram bot to play.`
       : gameState.me?.cardId
       ? 'Switch to this card at no extra fee and return to the waiting area.'
       : `Select this card (${entryFee} ETB entry) and return to the waiting area.`;
@@ -963,29 +984,6 @@
     } catch {
       els.authError.textContent = 'Network error. Please try again.';
       els.authError.classList.remove('hidden');
-    }
-  });
-
-  els.depositBtn.addEventListener('click', async () => {
-    const token = sessionStorage.getItem('bingo_auth_token');
-    if (!token) {
-      showAuthModal();
-      return;
-    }
-    const res = await fetch('/api/deposit', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ amount: 50 })
-    });
-    const data = await res.json();
-    if (res.ok && data.ok) {
-      playSfx('daub');
-      showToast(`Deposited 50.00 ETB! New balance: ${data.balance.toFixed(2)} ETB.`, 'success');
-    } else {
-      showToast(data.reason || 'Deposit failed.', 'error');
     }
   });
 

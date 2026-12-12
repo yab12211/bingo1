@@ -31,6 +31,8 @@ class MySQLDB {
     return {
       id: user.id,
       username: user.username,
+      phoneNumber: user.phone_number ?? user.phoneNumber ?? null,
+      telegramId: user.telegram_id ?? user.telegramId ?? null,
       balance,
       bonusBalance,
       totalBalance: Number((balance + bonusBalance).toFixed(2)),
@@ -90,6 +92,8 @@ class MySQLDB {
         id VARCHAR(36) PRIMARY KEY,
         username VARCHAR(24) NOT NULL,
         username_lower VARCHAR(24) NOT NULL UNIQUE,
+        phone_number VARCHAR(32) NULL,
+        telegram_id VARCHAR(64) NULL,
         password_hash VARCHAR(255) NOT NULL,
         balance DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
         bonus_balance DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
@@ -97,10 +101,14 @@ class MySQLDB {
       )
     `);
 
-    // Ensure bonus_balance exists if upgrading an existing table
-    await this.pool.query(
-      'ALTER TABLE bingo_users ADD COLUMN IF NOT EXISTS bonus_balance DECIMAL(12, 2) NOT NULL DEFAULT 0.00'
-    ).catch(() => {});
+    const userAlters = [
+      'ALTER TABLE bingo_users ADD COLUMN IF NOT EXISTS bonus_balance DECIMAL(12, 2) NOT NULL DEFAULT 0.00',
+      'ALTER TABLE bingo_users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(32) NULL',
+      'ALTER TABLE bingo_users ADD COLUMN IF NOT EXISTS telegram_id VARCHAR(64) NULL'
+    ];
+    for (const sql of userAlters) {
+      await this.pool.query(sql).catch(() => {});
+    }
 
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS bingo_sessions (
@@ -122,18 +130,36 @@ class MySQLDB {
       CREATE TABLE IF NOT EXISTS bingo_transactions (
         id VARCHAR(36) PRIMARY KEY,
         type VARCHAR(32) NOT NULL,
+        status VARCHAR(24) NOT NULL DEFAULT 'COMPLETED',
         amount DECIMAL(12, 2) NOT NULL,
         user_id VARCHAR(36) NULL,
+        transaction_id VARCHAR(128) NULL,
+        screenshot_ref VARCHAR(512) NULL,
+        account_number VARCHAR(128) NULL,
+        account_name VARCHAR(128) NULL,
         note VARCHAR(255) NOT NULL,
         created_at BIGINT NOT NULL
       )
     `);
 
+    const txAlters = [
+      "ALTER TABLE bingo_transactions ADD COLUMN IF NOT EXISTS status VARCHAR(24) NOT NULL DEFAULT 'COMPLETED'",
+      'ALTER TABLE bingo_transactions ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(128) NULL',
+      'ALTER TABLE bingo_transactions ADD COLUMN IF NOT EXISTS screenshot_ref VARCHAR(512) NULL',
+      'ALTER TABLE bingo_transactions ADD COLUMN IF NOT EXISTS account_number VARCHAR(128) NULL',
+      'ALTER TABLE bingo_transactions ADD COLUMN IF NOT EXISTS account_name VARCHAR(128) NULL'
+    ];
+    for (const sql of txAlters) {
+      await this.pool.query(sql).catch(() => {});
+    }
+
     await this.pool.query('INSERT IGNORE INTO bingo_house (id, balance) VALUES (1, 0.00)');
     const [houseRows] = await this.pool.query('SELECT balance FROM bingo_house WHERE id = 1');
     this.houseBalance = Number(houseRows[0]?.balance || 0);
 
-    const [users] = await this.pool.query('SELECT id, username, balance, bonus_balance, created_at FROM bingo_users');
+    const [users] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users'
+    );
     this.userCache.clear();
     for (const row of users) {
       this.userCache.set(row.id, this.sanitizeUser(row));
@@ -151,14 +177,36 @@ class MySQLDB {
     return this.userCache.get(userId) || null;
   }
 
+  async issueToken(userId) {
+    const token = crypto.randomUUID();
+    await this.pool.query(
+      'INSERT INTO bingo_sessions (token, user_id, created_at) VALUES (?, ?, ?)',
+      [token, userId, Date.now()]
+    );
+    return token;
+  }
+
   async getUserByToken(token) {
     if (!token) return null;
     const [rows] = await this.pool.query(
-      `SELECT u.id, u.username, u.balance, u.bonus_balance, u.created_at
+      `SELECT u.id, u.username, u.phone_number, u.telegram_id, u.balance, u.bonus_balance, u.created_at
        FROM bingo_sessions s
        JOIN bingo_users u ON u.id = s.user_id
        WHERE s.token = ?`,
       [token]
+    );
+    if (!rows.length) return null;
+    const sanitized = this.sanitizeUser(rows[0]);
+    this.userCache.set(sanitized.id, sanitized);
+    return sanitized;
+  }
+
+  async getUserByTelegramId(telegramId) {
+    const tgId = String(telegramId || '').trim();
+    if (!tgId) return null;
+    const [rows] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE telegram_id = ?',
+      [tgId]
     );
     if (!rows.length) return null;
     const sanitized = this.sanitizeUser(rows[0]);
@@ -185,7 +233,6 @@ class MySQLDB {
     }
 
     const id = crypto.randomUUID();
-    const token = crypto.randomUUID();
     const now = Date.now();
     const passwordHash = this.hashPassword(password);
 
@@ -193,55 +240,112 @@ class MySQLDB {
       'INSERT INTO bingo_users (id, username, username_lower, password_hash, balance, bonus_balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [id, cleanUsername, key, passwordHash, this.initialBalance, this.registerBonus, now]
     );
-    await this.pool.query(
-      'INSERT INTO bingo_sessions (token, user_id, created_at) VALUES (?, ?, ?)',
-      [token, id, now]
-    );
+    const token = await this.issueToken(id);
+
     if (this.registerBonus > 0) {
       await this.pool.query(
-        'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [crypto.randomUUID(), 'REGISTER_BONUS', this.registerBonus, id, `Unwithdrawable registration bonus for ${cleanUsername}`, now]
+        'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [crypto.randomUUID(), 'REGISTER_BONUS', 'COMPLETED', this.registerBonus, id, `Unwithdrawable registration bonus for ${cleanUsername}`, now]
       );
     }
 
-    const user = {
+    const user = this.sanitizeUser({
       id,
       username: cleanUsername,
-      balance: Number(Number(this.initialBalance).toFixed(2)),
-      bonusBalance: Number(Number(this.registerBonus).toFixed(2)),
-      totalBalance: Number((Number(this.initialBalance) + Number(this.registerBonus)).toFixed(2)),
-      createdAt: now
-    };
+      balance: this.initialBalance,
+      bonus_balance: this.registerBonus,
+      created_at: now
+    });
     this.userCache.set(id, user);
 
     return { ok: true, token, user };
   }
 
+  async registerFromTelegram({ telegramId, phoneNumber, username }) {
+    const tgId = String(telegramId || '').trim();
+    const phone = String(phoneNumber || '').trim();
+    if (!tgId) return { ok: false, reason: 'Telegram ID is required.' };
+    if (!phone) return { ok: false, reason: 'Phone number from Telegram contact is required.' };
+
+    const existingTg = await this.getUserByTelegramId(tgId);
+    if (existingTg) {
+      const token = await this.issueToken(existingTg.id);
+      return { ok: true, alreadyRegistered: true, token, user: existingTg };
+    }
+
+    const [existingPhone] = await this.pool.query(
+      'SELECT id FROM bingo_users WHERE phone_number = ?',
+      [phone]
+    );
+    if (existingPhone.length > 0) {
+      return { ok: false, reason: 'This phone number is already registered.' };
+    }
+
+    let baseName = String(username || '').trim().replace(/[^a-zA-Z0-9_]/g, '').slice(0, 18);
+    if (baseName.length < 2) {
+      baseName = `tg_${tgId.slice(-6)}`;
+    }
+    let finalName = baseName;
+    let suffix = 1;
+    while (true) {
+      const [rows] = await this.pool.query('SELECT id FROM bingo_users WHERE username_lower = ?', [
+        finalName.toLowerCase()
+      ]);
+      if (rows.length === 0) break;
+      finalName = `${baseName.slice(0, 18)}_${suffix++}`;
+    }
+
+    const id = crypto.randomUUID();
+    const now = Date.now();
+    const passwordHash = this.hashPassword(crypto.randomBytes(16).toString('hex'));
+
+    await this.pool.query(
+      'INSERT INTO bingo_users (id, username, username_lower, phone_number, telegram_id, password_hash, balance, bonus_balance, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, finalName, finalName.toLowerCase(), phone, tgId, passwordHash, this.initialBalance, this.registerBonus, now]
+    );
+    const token = await this.issueToken(id);
+
+    if (this.registerBonus > 0) {
+      await this.pool.query(
+        'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [crypto.randomUUID(), 'REGISTER_BONUS', 'COMPLETED', this.registerBonus, id, `Unwithdrawable registration bonus for ${finalName}`, now]
+      );
+    }
+
+    const user = this.sanitizeUser({
+      id,
+      username: finalName,
+      phone_number: phone,
+      telegram_id: tgId,
+      balance: this.initialBalance,
+      bonus_balance: this.registerBonus,
+      created_at: now
+    });
+    this.userCache.set(id, user);
+
+    return { ok: true, alreadyRegistered: false, token, user };
+  }
+
   async login(username, password) {
     const key = String(username || '').trim().toLowerCase();
     const [rows] = await this.pool.query(
-      'SELECT id, username, password_hash, balance, bonus_balance, created_at FROM bingo_users WHERE username_lower = ?',
+      'SELECT id, username, phone_number, telegram_id, password_hash, balance, bonus_balance, created_at FROM bingo_users WHERE username_lower = ?',
       [key]
     );
     if (!rows.length || !this.verifyPassword(password, rows[0].password_hash)) {
       return { ok: false, reason: 'Invalid username or password.' };
     }
 
-    const token = crypto.randomUUID();
-    await this.pool.query(
-      'INSERT INTO bingo_sessions (token, user_id, created_at) VALUES (?, ?, ?)',
-      [token, rows[0].id, Date.now()]
-    );
-
+    const token = await this.issueToken(rows[0].id);
     const user = this.sanitizeUser(rows[0]);
     this.userCache.set(user.id, user);
     return { ok: true, token, user };
   }
 
-  async deposit(userId, amount) {
+  async deposit(userId, amount, meta = {}) {
     const num = Number(amount);
-    if (!Number.isFinite(num) || num <= 0 || num > 10000) {
-      return { ok: false, reason: 'Deposit amount must be between 1 and 10,000 ETB.' };
+    if (!Number.isFinite(num) || num <= 0 || num > 100000) {
+      return { ok: false, reason: 'Deposit amount must be between 1 and 100,000 ETB.' };
     }
 
     const [res] = await this.pool.query(
@@ -252,19 +356,40 @@ class MySQLDB {
       return { ok: false, reason: 'User not found.' };
     }
 
-    const [rows] = await this.pool.query('SELECT id, username, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?', [userId]);
+    const [rows] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?',
+      [userId]
+    );
     const user = this.sanitizeUser(rows[0]);
     this.userCache.set(userId, user);
 
+    const txId = crypto.randomUUID();
+    const now = Date.now();
     await this.pool.query(
-      'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [crypto.randomUUID(), 'DEPOSIT', num, userId, `${user.username} deposited ${num} ETB`, Date.now()]
+      'INSERT INTO bingo_transactions (id, type, status, amount, user_id, transaction_id, screenshot_ref, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        txId,
+        'DEPOSIT',
+        'APPROVED',
+        num,
+        userId,
+        meta.transactionId ?? null,
+        meta.screenshotRef ?? null,
+        `${user.username} deposited ${num} ETB`,
+        now
+      ]
     );
 
-    return { ok: true, balance: user.balance, bonusBalance: user.bonusBalance, totalBalance: user.totalBalance };
+    return {
+      ok: true,
+      transaction: { id: txId, type: 'DEPOSIT', status: 'APPROVED', amount: num, transactionId: meta.transactionId ?? null, time: now },
+      balance: user.balance,
+      bonusBalance: user.bonusBalance,
+      totalBalance: user.totalBalance
+    };
   }
 
-  async withdraw(userId, amount) {
+  async withdraw(userId, amount, meta = {}) {
     const num = Number(amount);
     if (!Number.isFinite(num) || num <= 0) {
       return { ok: false, reason: 'Withdrawal amount must be greater than 0 ETB.' };
@@ -285,16 +410,155 @@ class MySQLDB {
       };
     }
 
-    const [rows] = await this.pool.query('SELECT id, username, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?', [userId]);
+    const [rows] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?',
+      [userId]
+    );
     const user = this.sanitizeUser(rows[0]);
     this.userCache.set(userId, user);
 
+    const txId = crypto.randomUUID();
+    const now = Date.now();
+    const accNum = meta.accountNumber ? String(meta.accountNumber).trim() : null;
+    const accName = meta.accountName ? String(meta.accountName).trim() : null;
+
     await this.pool.query(
-      'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [crypto.randomUUID(), 'WITHDRAW', -num, userId, `${user.username} withdrew ${num} ETB`, Date.now()]
+      'INSERT INTO bingo_transactions (id, type, status, amount, user_id, account_number, account_name, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [txId, 'WITHDRAW', 'PENDING', -num, userId, accNum, accName, `Withdrawal request (${accName || user.username})`, now]
     );
 
-    return { ok: true, balance: user.balance, bonusBalance: user.bonusBalance, totalBalance: user.totalBalance };
+    return {
+      ok: true,
+      transaction: {
+        id: txId,
+        type: 'WITHDRAW',
+        status: 'PENDING',
+        amount: -num,
+        accountNumber: accNum,
+        accountName: accName,
+        time: now
+      },
+      balance: user.balance,
+      bonusBalance: user.bonusBalance,
+      totalBalance: user.totalBalance
+    };
+  }
+
+  async getUserTransactions(userId, limit = 15) {
+    const [rows] = await this.pool.query(
+      `SELECT id, type, status, amount, transaction_id AS transactionId, account_number AS accountNumber,
+              account_name AS accountName, note, created_at AS time
+       FROM bingo_transactions
+       WHERE user_id = ?
+       ORDER BY created_at DESC
+       LIMIT ?`,
+      [userId, Number(limit)]
+    );
+    return rows.map((r) => ({ ...r, amount: Number(r.amount), time: Number(r.time) }));
+  }
+
+  async listWithdrawals(status = 'PENDING') {
+    const hasFilter = status && status !== 'ALL';
+    const [rows] = await this.pool.query(
+      `SELECT t.id, t.type, t.status, t.amount, t.user_id AS userId, t.account_number AS accountNumber,
+              t.account_name AS accountName, t.note, t.created_at AS time,
+              u.username, u.phone_number AS phoneNumber, u.telegram_id AS telegramId
+       FROM bingo_transactions t
+       LEFT JOIN bingo_users u ON u.id = t.user_id
+       WHERE t.type = 'WITHDRAW' ${hasFilter ? 'AND t.status = ?' : ''}
+       ORDER BY t.created_at DESC
+       LIMIT 100`,
+      hasFilter ? [status] : []
+    );
+    return rows.map((r) => ({
+      ...r,
+      amount: Number(r.amount),
+      amountAbs: Number(Math.abs(Number(r.amount)).toFixed(2)),
+      time: Number(r.time)
+    }));
+  }
+
+  async approveWithdrawal(txId) {
+    const [res] = await this.pool.query(
+      "UPDATE bingo_transactions SET status = 'APPROVED' WHERE id = ? AND type = 'WITHDRAW' AND status = 'PENDING'",
+      [txId]
+    );
+    if (res.affectedRows === 0) {
+      return { ok: false, reason: 'Pending withdrawal transaction not found.' };
+    }
+    const [rows] = await this.pool.query(
+      `SELECT t.id, t.type, t.status, t.amount, t.user_id AS userId, t.account_number AS accountNumber,
+              t.account_name AS accountName, u.username, u.telegram_id AS telegramId
+       FROM bingo_transactions t
+       LEFT JOIN bingo_users u ON u.id = t.user_id
+       WHERE t.id = ?`,
+      [txId]
+    );
+    const tx = rows[0];
+    return {
+      ok: true,
+      transaction: { ...tx, amountAbs: Number(Math.abs(Number(tx.amount)).toFixed(2)) }
+    };
+  }
+
+  async rejectWithdrawal(txId, reason = 'Rejected by admin') {
+    const conn = await this.pool.getConnection();
+    let tx;
+    let refundAmount = 0;
+
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.query(
+        "SELECT id, user_id, amount, status, account_number, account_name FROM bingo_transactions WHERE id = ? AND type = 'WITHDRAW' FOR UPDATE",
+        [txId]
+      );
+      if (!rows.length) {
+        await conn.rollback();
+        return { ok: false, reason: 'Withdrawal transaction not found.' };
+      }
+      tx = rows[0];
+      if (tx.status !== 'PENDING') {
+        await conn.rollback();
+        return { ok: false, reason: `Withdrawal is already ${tx.status}.` };
+      }
+
+      refundAmount = Number(Math.abs(Number(tx.amount)).toFixed(2));
+      await conn.query("UPDATE bingo_transactions SET status = 'REJECTED' WHERE id = ?", [txId]);
+      if (tx.user_id) {
+        await conn.query('UPDATE bingo_users SET balance = balance + ? WHERE id = ?', [refundAmount, tx.user_id]);
+        await conn.query(
+          'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [crypto.randomUUID(), 'REFUND', 'COMPLETED', refundAmount, tx.user_id, `Withdrawal rejected & refunded: ${reason}`, Date.now()]
+        );
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+
+    if (tx.user_id) {
+      const [uRows] = await this.pool.query(
+        'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?',
+        [tx.user_id]
+      );
+      if (uRows.length) this.userCache.set(tx.user_id, this.sanitizeUser(uRows[0]));
+    }
+
+    const u = tx.user_id ? this.userCache.get(tx.user_id) : null;
+    return {
+      ok: true,
+      transaction: {
+        id: tx.id,
+        status: 'REJECTED',
+        amountAbs: refundAmount,
+        userId: tx.user_id,
+        username: u ? u.username : 'Unknown',
+        telegramId: u ? u.telegramId : null
+      }
+    };
   }
 
   async chargeEntryFee(userId, amount, roundNumber) {
@@ -333,8 +597,8 @@ class MySQLDB {
         [bonusUsed, realUsed, userId]
       );
       await conn.query(
-        'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [crypto.randomUUID(), 'ENTRY_FEE', -amount, userId, `Round #${roundNumber} entry (${bonusUsed} bonus, ${realUsed} real)`, Date.now()]
+        'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [crypto.randomUUID(), 'ENTRY_FEE', 'COMPLETED', -amount, userId, `Round #${roundNumber} entry (${bonusUsed} bonus, ${realUsed} real)`, Date.now()]
       );
 
       await conn.commit();
@@ -345,7 +609,10 @@ class MySQLDB {
       conn.release();
     }
 
-    const [uRows] = await this.pool.query('SELECT id, username, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?', [userId]);
+    const [uRows] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?',
+      [userId]
+    );
     const user = this.sanitizeUser(uRows[0]);
     this.userCache.set(userId, user);
 
@@ -369,13 +636,16 @@ class MySQLDB {
     );
     if (res.affectedRows === 0) return { ok: false, reason: 'User not found.' };
 
-    const [rows] = await this.pool.query('SELECT id, username, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?', [userId]);
+    const [rows] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?',
+      [userId]
+    );
     const user = this.sanitizeUser(rows[0]);
     this.userCache.set(userId, user);
 
     await this.pool.query(
-      'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [crypto.randomUUID(), 'REFUND', bonusRefund + realRefund, userId, `Round #${roundNumber} entry fee refunded`, Date.now()]
+      'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [crypto.randomUUID(), 'REFUND', 'COMPLETED', bonusRefund + realRefund, userId, `Round #${roundNumber} entry fee refunded`, Date.now()]
     );
 
     return { ok: true, balance: user.balance, bonusBalance: user.bonusBalance, totalBalance: user.totalBalance };
@@ -393,12 +663,12 @@ class MySQLDB {
 
       const now = Date.now();
       await conn.query(
-        'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [crypto.randomUUID(), 'WINNER_PAYOUT', winVal, userId, `Round #${roundNumber} prize (90% of pot)`, now]
+        'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [crypto.randomUUID(), 'WINNER_PAYOUT', 'COMPLETED', winVal, userId, `Round #${roundNumber} prize (90% of pot)`, now]
       );
       await conn.query(
-        'INSERT INTO bingo_transactions (id, type, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [crypto.randomUUID(), 'HOUSE_FEE', houseVal, null, `Round #${roundNumber} house fee (10%)`, now]
+        'INSERT INTO bingo_transactions (id, type, status, amount, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [crypto.randomUUID(), 'HOUSE_FEE', 'COMPLETED', houseVal, null, `Round #${roundNumber} house fee (10%)`, now]
       );
 
       await conn.commit();
@@ -409,7 +679,10 @@ class MySQLDB {
       conn.release();
     }
 
-    const [uRows] = await this.pool.query('SELECT id, username, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?', [userId]);
+    const [uRows] = await this.pool.query(
+      'SELECT id, username, phone_number, telegram_id, balance, bonus_balance, created_at FROM bingo_users WHERE id = ?',
+      [userId]
+    );
     if (uRows.length) {
       this.userCache.set(userId, this.sanitizeUser(uRows[0]));
     }

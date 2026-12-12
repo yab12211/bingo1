@@ -14,5 +14,12 @@
     "express": "^4.21.2",
     "mysql2": "^3.26.6",
     "ws": "^8.18.0"
-  }
+  },
+  "directories": {
+    "test": "test"
+  },
+  "devDependencies": {},
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
 }
