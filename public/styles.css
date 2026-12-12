@@ -61,7 +61,7 @@ body {
   background: rgba(10, 14, 28, 0.9);
   border-bottom: 1px solid var(--border-gold);
   backdrop-filter: blur(14px);
-  position: sticky;
+ 
   top: 0;
   z-index: 40;
 }
