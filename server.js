@@ -125,26 +125,65 @@ function createBingoServer(options = {}) {
     }
   });
 
+
+
   app.post('/api/auth/telegram-webapp', async (req, res) => {
     try {
       const { initData } = req.body || {};
-      const verified = verifyTelegramWebAppInitData(initData, botToken);
+
+      console.log('--- TELEGRAM AUTH DEBUG ---');
+      console.log('InitData received:', !!initData);
+      console.log('Bot token configured:', !!botToken);
+
+      const verified = verifyTelegramWebAppInitData(
+        initData,
+        botToken
+      );
+
+      console.log('Signature valid:', verified.ok);
+
       if (!verified.ok) {
+        console.log('Verification failure:', verified.reason);
         return res.status(401).json(verified);
       }
-      const user = await db.getUserByTelegramId(verified.tgUser.id);
+
+      const telegramId = String(verified.tgUser.id);
+
+      console.log('Verified Telegram ID:', telegramId);
+
+      const user = await db.getUserByTelegramId(telegramId);
+
+      console.log('Database user found:', !!user);
+
       if (!user) {
         return res.status(404).json({
           ok: false,
-          reason: 'Account not registered yet. Please tap Register in the Telegram bot first.'
+          reason: 'Telegram identity verified, but no registered account was found.'
         });
       }
+
       const token = await db.issueToken(user.id);
-      return res.json({ ok: true, token, user: db.sanitizeUser(user) });
+
+      console.log('Session token created:', !!token);
+      console.log('--- END TELEGRAM AUTH DEBUG ---');
+
+      return res.json({
+        ok: true,
+        token,
+        user: db.sanitizeUser(user)
+      });
+
     } catch (err) {
-      return res.status(500).json({ ok: false, reason: err.message });
+      console.error('AUTH ERROR:', err);
+
+      return res.status(500).json({
+        ok: false,
+        reason: 'Internal authentication error.'
+      });
     }
   });
+
+
 
   app.post('/api/deposit', upload.single('screenshot'), async (req, res) => {
     try {
