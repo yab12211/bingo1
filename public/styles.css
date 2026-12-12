@@ -1133,4 +1133,204 @@ input:focus {
     bottom: 12px;
     z-index: 50;
   }
+
+
+/* ==========================================
+   ROYAL BINGO — COMPACT LIVE GAME LAYOUT
+   ========================================== */
+
+/* Main game layout */
+.play-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+/* Caller and player's card side by side */
+.play-left {
+  display: grid;
+  grid-template-columns: minmax(190px, 0.75fr) minmax(280px, 1.25fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.caller-card,
+.my-card-panel,
+.master-board-card {
+  min-width: 0;
+  padding: 12px;
+  border-radius: 14px;
+}
+
+.caller-card {
+  margin-bottom: 0;
+}
+
+/* Compact live ball caller */
+.current-ball-wrap {
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+
+.ball-ring-wrap {
+  width: 76px;
+  height: 76px;
+}
+
+.hero-ball {
+  width: 60px;
+  height: 60px;
+}
+
+.hero-ball .ball-num {
+  font-size: 1.45rem;
+}
+
+.caller-meta {
+  width: 100%;
+}
+
+.caller-top {
+  font-size: 0.75rem;
+  gap: 5px;
+}
+
+.amharic-call-text {
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.recent-balls {
+  justify-content: center;
+}
+
+/* Compact player card */
+.my-card-header {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.my-card-header h3 {
+  font-size: 1rem;
+}
+
+.hint-text {
+  font-size: 0.7rem;
+  margin-bottom: 8px;
+}
+
+.bingo-card-large {
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.large-col-head {
+  font-size: 0.95rem;
+  padding: 4px 0;
+}
+
+.large-cell {
+  min-width: 0;
+  min-height: 0;
+  border-radius: 8px;
+  font-size: clamp(0.85rem, 1.5vw, 1.2rem);
+}
+
+.large-cell.daubed::after {
+  top: 2px;
+  right: 3px;
+  font-size: 0.55rem;
+}
+
+.btn-bingo {
+  padding: 11px 12px;
+  font-size: 1rem;
+}
+
+/* Master board compact */
+.master-board-card {
+  position: sticky;
+  top: 90px;
+}
+
+.master-board-head {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.master-board-head h3 {
+  font-size: 0.95rem;
+}
+
+.master-row {
+  grid-template-columns: 25px repeat(15, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.master-letter,
+.master-num {
+  height: 26px;
+  font-size: 0.68rem;
+}
+
+.master-letter {
+  font-size: 0.8rem;
+}
+
+.master-board {
+  gap: 6px;
+}
+
+/* Medium screens */
+@media (max-width: 1050px) {
+  .play-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .play-left {
+    grid-template-columns: minmax(190px, 0.7fr) minmax(280px, 1.3fr);
+  }
+
+  .master-board-card {
+    position: static;
+  }
+}
+
+/* Mobile screens */
+@media (max-width: 620px) {
+  .play-left {
+    grid-template-columns: 1fr;
+  }
+
+  .current-ball-wrap {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .ball-ring-wrap {
+    width: 68px;
+    height: 68px;
+  }
+
+  .hero-ball {
+    width: 54px;
+    height: 54px;
+  }
+
+  .master-board-card {
+    overflow-x: auto;
+  }
+
+  .master-row {
+    grid-template-columns: 25px repeat(15, minmax(19px, 1fr));
+  }
+
+  .master-num {
+    height: 25px;
+  }
+}
+
 }
