@@ -475,7 +475,7 @@
     }
 
     const prizeLabel = els.potPrize.previousElementSibling;
-    const houseLabel = els.potHouse.previousElementSibling;
+    // const houseLabel = els.potHouse.previousElementSibling;
     if (prizeLabel) prizeLabel.textContent = `🏆 Winner Takes (${winPct}%)`;
     if (houseLabel) houseLabel.textContent = `House Cut (${housePct}%)`;
 
