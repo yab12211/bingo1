@@ -1138,6 +1138,7 @@ input:focus {
     position: fixed;
     left: 12px;
     right: 12px;
+    top:10px;
     bottom: 12px;
     z-index: 50;
   }
