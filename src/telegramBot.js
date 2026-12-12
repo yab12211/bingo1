@@ -201,7 +201,20 @@ class TelegramBingoBot {
         return;
       }
       if (this.webAppUrl) {
-        await this.sendMessage(chatId, `Open Bingo Arena: ${this.webAppUrl}`);
+        await this.bot.sendMessage(chatId, 'Welcome to Royal Bingo 75! 🎮', {
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: '🎮 Play Bingo',
+                  web_app: {
+                    url: this.webAppUrl
+                  }
+                }
+              ]
+            ]
+          }
+        });
       } else {
         await this.sendMessage(chatId, 'WEBAPP_URL is not configured yet.');
       }
