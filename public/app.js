@@ -477,7 +477,7 @@
     const prizeLabel = els.potPrize.previousElementSibling;
     // const houseLabel = els.potHouse.previousElementSibling;
     if (prizeLabel) prizeLabel.textContent = `🏆 Winner Takes (${winPct}%)`;
-    if (houseLabel) houseLabel.textContent = `House Cut (${housePct}%)`;
+    // if (houseLabel) houseLabel.textContent = `House Cut (${housePct}%)`;
 
     els.potEntryFee.textContent = `${pot.entryFee} ETB`;
     els.potPlayers.textContent = `${pot.playerCount} (${minPlayers} min)`;
