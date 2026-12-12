@@ -78,7 +78,7 @@ function createBingoServer(options = {}) {
 
   const telegramBot = new TelegramBingoBot({
     token: botToken,
-    webAppUrl: options.webAppUrl ?? (process.env.WEBAPP_URL || ''),
+    webAppUrl: options.webAppUrl ?? (process.env.WEBAPP_URL || process.env.RENDER_EXTERNAL_URL || ''),
     supportContact: options.supportContact ?? (process.env.SUPPORT_CONTACT || 'Contact @support for help.'),
     depositInstructions: options.depositInstructions ?? (process.env.DEPOSIT_INSTRUCTIONS || ''),
     db,
