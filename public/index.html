@@ -1,15 +1,19 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Royal Bingo 75 — Live Multiplayer</title>
+
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet" />
+
   <link rel="stylesheet" href="/styles.css" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
+
 <body>
   <canvas id="confettiCanvas" class="confetti-canvas" aria-hidden="true"></canvas>
 
@@ -23,10 +27,6 @@
           <span class="mini-ball ball-g">G</span>
           <span class="mini-ball ball-o">O</span>
         </div>
-        <!-- <div>
-          <h1>ROYAL BINGO <span class="brand-accent">75</span></h1>
-          <p class="subtitle">100 Cards • 10 ETB Entry • Winner Takes 90% • Single-Round Arena</p>
-        </div> -->
       </div>
 
       <div class="status-cluster">
@@ -34,26 +34,32 @@
           <span class="label">Game</span>
           <strong id="roundNumber">#1</strong>
         </div>
+
         <div class="stat-pill">
           <span class="label">Phase</span>
           <strong id="phaseBadge" class="phase-badge">WAITING</strong>
         </div>
+
         <div class="stat-pill timer-pill" id="timerPill">
           <span class="label" id="timerLabel">Countdown</span>
           <strong id="timerValue">01:00</strong>
         </div>
+
         <div class="stat-pill balance-pill">
           <span class="label">Cash</span>
           <strong id="balanceDisplay">0.00 ETB</strong>
           <span class="label" title="Unwithdrawable registration bonus">Bonus</span>
           <strong id="bonusDisplay">0.00 ETB</strong>
         </div>
+
         <button id="soundToggleBtn" class="btn btn-ghost btn-xs sound-btn" type="button" title="Toggle sound effects">
-          🔊 
+          🔊
         </button>
+
         <button id="voiceToggleBtn" class="btn btn-ghost btn-xs sound-btn" type="button" title="Toggle Amharic voice narration">
-          🗣️ 
+          🗣️
         </button>
+
         <div class="player-pill">
           <span id="connDot" class="conn-dot offline" title="Connection status"></span>
           <span id="playerNameDisplay">Telegram Player</span>
@@ -63,7 +69,6 @@
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <!-- Telegram Mini App Gate (No password/signup form) -->
     <div id="authModal" class="modal-backdrop">
       <div class="modal-card">
         <div class="modal-badge">TELEGRAM MINI APP</div>
@@ -74,15 +79,19 @@
       </div>
     </div>
 
-    <!-- Card Preview Modal -->
     <div id="cardPreviewModal" class="modal-backdrop hidden">
       <div class="modal-card card-preview-modal">
         <div class="preview-modal-head">
           <h2 id="previewCardTitle">Card #1</h2>
           <span id="previewCardStatus" class="claim-tag">Available</span>
         </div>
-        <p id="previewCardSubtext" class="preview-subtext">Inspect this card's numbers before locking it in.</p>
+
+        <p id="previewCardSubtext" class="preview-subtext">
+          Inspect this card's numbers before locking it in.
+        </p>
+
         <div id="previewBingoGrid" class="bingo-card-large preview-grid"></div>
+
         <div class="preview-modal-actions">
           <button id="previewBackBtn" class="btn btn-ghost" type="button">← Back</button>
           <button id="previewSelectBtn" class="btn btn-gold" type="button">Select This Card</button>
@@ -90,34 +99,25 @@
       </div>
     </div>
 
-    <!-- Main Content -->
     <main class="layout">
       <section class="main-panel">
-        <!-- Pot Bar -->
+
         <div class="pot-strip">
           <div class="pot-item">
-            <!-- <span class="pot-label">Entry Fee</span> -->
             <strong id="potEntryFee">10 ETB</strong>
           </div>
+
           <div class="pot-item">
             <span class="pot-label">Players Ready</span>
             <strong id="potPlayers">0 (2 min)</strong>
           </div>
-          <!-- <div class="pot-item">
-            <span class="pot-label">Derash</span>
-            <strong id="potIncome">0.00 ETB</strong>
-          </div> -->
+
           <div class="pot-item highlight">
-            <span class="pot-label">🏆 Prize </span>
+            <span class="pot-label">🏆 Prize</span>
             <strong id="potPrize">0.00 ETB</strong>
           </div>
-          <!-- <div class="pot-item">
-            <span class="pot-label">House Cut (10%)</span>
-            <strong id="potHouse">0.00 ETB</strong>
-          </div> -->
         </div>
 
-        <!-- SELECTION PHASE -->
         <div id="selectionView" class="view-section">
           <div class="selection-hero">
             <div class="selection-info">
@@ -126,13 +126,17 @@
                 Pick any card for 10 ETB. The 1-minute countdown starts once at least 2 players claim cards.
               </p>
             </div>
+
             <div class="selection-actions">
               <div id="mySelectedSummary" class="selected-summary empty">
                 No card selected
               </div>
+
               <div class="action-buttons">
                 <button id="randomCardBtn" class="btn btn-gold" type="button">🎲 Quick Pick</button>
-                <button id="releaseCardBtn" class="btn btn-ghost" type="button" disabled>Release &amp; Refund</button>
+                <button id="releaseCardBtn" class="btn btn-ghost" type="button" disabled>
+                  Release &amp; Refund
+                </button>
               </div>
             </div>
           </div>
@@ -150,20 +154,21 @@
                 max="100"
                 placeholder="Jump to Card # (1-100)"
               />
+
               <label class="checkbox-label">
                 <input id="availableOnlyCheckbox" type="checkbox" />
                 <span>Available only</span>
               </label>
             </div>
+
             <div class="cards-count" id="cardsClaimedCount">0 / 100 claimed</div>
           </div>
 
           <div id="cardsGrid" class="cards-grid"></div>
         </div>
 
-        <!-- PLAYING / FINISHED PHASE -->
         <div id="playView" class="view-section hidden">
-          <!-- Winner Banner -->
+
           <div id="winnerBanner" class="winner-banner hidden">
             <div class="winner-banner-left">
               <span class="winner-tag" id="winnerTag">VALIDATED WINNER</span>
@@ -171,12 +176,13 @@
               <p id="winnerDetails"></p>
               <p class="next-round-note" id="nextRoundNote"></p>
             </div>
+
             <div id="winnerCardPreview" class="winner-card-preview"></div>
           </div>
 
           <div class="play-grid">
             <div class="play-left">
-              <!-- Live Ball Caller -->
+
               <div class="caller-card">
                 <div class="current-ball-wrap">
                   <div class="ball-ring-wrap">
@@ -184,38 +190,48 @@
                       <circle class="ring-bg" cx="50" cy="50" r="45"></circle>
                       <circle class="ring-fg" id="ringProgress" cx="50" cy="50" r="45"></circle>
                     </svg>
+
                     <div id="currentBall" class="hero-ball empty">
                       <span class="ball-letter">–</span>
                       <span class="ball-num">--</span>
                     </div>
                   </div>
+
                   <div class="caller-meta">
                     <div class="caller-top">
                       <span id="drawCountText">0 / 75 Drawn</span>
                       <span id="nextBallCountdown">Waiting...</span>
                     </div>
-                    <div id="amharicCallText" class="amharic-call-text">ቁጥር በመጠበቅ ላይ...</div>
+
+                    <div id="amharicCallText" class="amharic-call-text">
+                      ቁጥር በመጠበቅ ላይ...
+                    </div>
+
                     <div class="progress-wrap small">
                       <div class="progress-bar" id="drawProgressBar"></div>
                     </div>
+
                     <div class="recent-balls" id="recentBalls"></div>
                   </div>
                 </div>
               </div>
 
-              <!-- Player's Interactive Card -->
               <div id="myCardContainer" class="my-card-panel">
                 <div class="my-card-header">
                   <div class="my-card-title-row">
                     <h3 id="myCardTitle">Your Card</h3>
                     <span id="proximityBadge" class="proximity-badge hidden">1 AWAY!</span>
                   </div>
+
                   <label class="checkbox-label">
                     <input id="autoDaubCheckbox" type="checkbox" />
                     <span>Auto-mark</span>
                   </label>
                 </div>
-                <p class="hint-text">Tap numbers to daub • Pulsing tiles are already called!</p>
+
+                <p class="hint-text">
+                  Tap numbers to daub • Pulsing tiles are already called!
+                </p>
 
                 <div id="myBingoGrid" class="bingo-card-large"></div>
 
@@ -228,19 +244,27 @@
 
               <div id="spectatorNotice" class="spectator-panel hidden">
                 <h3>👀 Spectating Active Round</h3>
-                <p>Only one round runs at a time. Watch the live draw and pick a card for 10 ETB as soon as the next round opens!</p>
+                <p>
+                  Only one round runs at a time. Watch the live draw and pick a card for 10 ETB as soon as the next round opens!
+                </p>
               </div>
+
             </div>
 
             <div class="master-board-card">
               <div class="master-board-head">
                 <h3>Master Call Board (1–75)</h3>
-                <span class="master-legend"><span class="dot-drawn"></span> Called <span class="dot-latest"></span> Latest</span>
+                <span class="master-legend">
+                  <span class="dot-drawn"></span> Called
+                  <span class="dot-latest"></span> Latest
+                </span>
               </div>
+
               <div id="masterBoard" class="master-board"></div>
             </div>
           </div>
         </div>
+
       </section>
 
       <aside class="sidebar">
@@ -249,6 +273,7 @@
             <h3>Players</h3>
             <span id="playerCountBadge" class="count-badge">0</span>
           </div>
+
           <ul id="playersList" class="players-list"></ul>
         </div>
 
@@ -256,6 +281,7 @@
           <div class="sidebar-header">
             <h3>Live Arena Feed</h3>
           </div>
+
           <ul id="activityFeed" class="activity-feed"></ul>
         </div>
       </aside>

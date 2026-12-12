@@ -1117,15 +1117,23 @@ input:focus {
 }
 
 @media (max-width: 680px) {
-  .topbar { padding: 10px 14px; }
-  .layout { padding: 14px 14px 86px; }
+  .topbar {
+    padding: 10px 14px;
+  }
+
+  .layout {
+    padding: 14px 14px 86px;
+  }
+
   .master-row {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
+
   .master-letter {
     grid-column: 1 / -1;
     height: 26px;
   }
+
   .bingo-cta-wrap {
     position: fixed;
     left: 12px;
@@ -1133,7 +1141,7 @@ input:focus {
     bottom: 12px;
     z-index: 50;
   }
-
+}
 
 /* ==========================================
    ROYAL BINGO — COMPACT LIVE GAME LAYOUT
@@ -1331,6 +1339,4 @@ input:focus {
   .master-num {
     height: 25px;
   }
-}
-
 }
