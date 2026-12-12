@@ -10,7 +10,6 @@
   let serverTimeOffset = 0;
   let localDaubs = new Set(['2,2']);
   let autoDaub = false;
-  let authMode = 'register';
   let soundEnabled = true;
   let voiceEnabled = true;
   let audioCtx = null;
@@ -31,17 +30,11 @@
     voiceToggleBtn: document.getElementById('voiceToggleBtn'),
     connDot: document.getElementById('connDot'),
     playerNameDisplay: document.getElementById('playerNameDisplay'),
-    logoutBtn: document.getElementById('logoutBtn'),
     toastContainer: document.getElementById('toastContainer'),
 
     authModal: document.getElementById('authModal'),
-    tabRegister: document.getElementById('tabRegister'),
-    tabLogin: document.getElementById('tabLogin'),
-    authForm: document.getElementById('authForm'),
-    authUsername: document.getElementById('authUsername'),
-    authPassword: document.getElementById('authPassword'),
-    authError: document.getElementById('authError'),
-    authSubmitBtn: document.getElementById('authSubmitBtn'),
+    tgGateTitle: document.getElementById('tgGateTitle'),
+    tgGateMessage: document.getElementById('tgGateMessage'),
 
     cardPreviewModal: document.getElementById('cardPreviewModal'),
     previewCardTitle: document.getElementById('previewCardTitle'),
@@ -259,22 +252,10 @@
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   }
 
-  function setAuthMode(mode) {
-    authMode = mode;
-    els.tabRegister.classList.toggle('active', mode === 'register');
-    els.tabLogin.classList.toggle('active', mode === 'login');
-    els.authSubmitBtn.textContent = mode === 'register' ? 'Register & Play' : 'Login & Play';
-    els.authError.classList.add('hidden');
-  }
-
-  function showAuthModal(message = '') {
+  function showTelegramGate(title, message) {
+    els.tgGateTitle.textContent = title;
+    els.tgGateMessage.textContent = message;
     els.authModal.classList.remove('hidden');
-    if (message) {
-      els.authError.textContent = message;
-      els.authError.classList.remove('hidden');
-    } else {
-      els.authError.classList.add('hidden');
-    }
   }
 
   function connectWebSocket() {
@@ -284,26 +265,37 @@
     ws.addEventListener('open', async () => {
       els.connDot.classList.add('online');
       let token = sessionStorage.getItem('bingo_auth_token');
+      const initData = window.Telegram?.WebApp?.initData || '';
 
-      if (!token && window.Telegram?.WebApp?.initData) {
+      if (initData) {
         try {
           window.Telegram.WebApp.ready();
           window.Telegram.WebApp.expand();
-          const res = await fetch('/api/auth/telegram-webapp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ initData: window.Telegram.WebApp.initData })
-          });
-          const data = await res.json();
-          if (res.ok && data.ok && data.token) {
-            token = data.token;
-            sessionStorage.setItem('bingo_auth_token', token);
-          } else if (data.reason) {
-            showAuthModal(data.reason);
+          if (!token) {
+            const res = await fetch('/api/auth/telegram-webapp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ initData })
+            });
+            const data = await res.json();
+            if (res.ok && data.ok && data.token) {
+              token = data.token;
+              sessionStorage.setItem('bingo_auth_token', token);
+            } else {
+              showTelegramGate('Registration Required', data.reason || 'Please register in our Telegram bot first, then tap Play.');
+              return;
+            }
           }
         } catch {
-          // Fallback to manual login modal if offline
+          showTelegramGate('Connection Error', 'Could not verify Telegram session. Please reopen from Telegram.');
+          return;
         }
+      } else if (!token) {
+        showTelegramGate(
+          'Telegram Mini App Only',
+          'Open our Telegram Bot, tap Register to share your phone number, and launch the game using the Play button.'
+        );
+        return;
       }
 
       if (token) {
@@ -323,7 +315,7 @@
         renderMyCard();
       } else if (msg.type === 'AUTH_REQUIRED') {
         sessionStorage.removeItem('bingo_auth_token');
-        showAuthModal('Session expired. Please register or log in.');
+        showTelegramGate('Session Expired', 'Please close and reopen the game from the Telegram Bot Play button.');
       } else if (msg.type === 'ERROR') {
         showToast(msg.message, 'error');
       }
@@ -947,49 +939,6 @@
     if (!voiceEnabled && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
     }
-  });
-
-  els.tabRegister.addEventListener('click', () => setAuthMode('register'));
-  els.tabLogin.addEventListener('click', () => setAuthMode('login'));
-
-  els.authForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    els.authError.classList.add('hidden');
-    const username = els.authUsername.value.trim();
-    const password = els.authPassword.value;
-
-    const endpoint = authMode === 'register' ? '/api/register' : '/api/login';
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        els.authError.textContent = data.reason || 'Authentication failed.';
-        els.authError.classList.remove('hidden');
-        return;
-      }
-
-      sessionStorage.setItem('bingo_auth_token', data.token);
-      els.authModal.classList.add('hidden');
-      send({ type: 'JOIN', token: data.token });
-      showToast(
-        authMode === 'register'
-          ? `Welcome ${data.user.username}! Unwithdrawable bonus: ${data.user.bonusBalance.toFixed(2)} ETB.`
-          : `Welcome back ${data.user.username}!`,
-        'success'
-      );
-    } catch {
-      els.authError.textContent = 'Network error. Please try again.';
-      els.authError.classList.remove('hidden');
-    }
-  });
-
-  els.logoutBtn.addEventListener('click', () => {
-    sessionStorage.removeItem('bingo_auth_token');
-    location.reload();
   });
 
   els.randomCardBtn.addEventListener('click', () => {

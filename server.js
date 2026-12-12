@@ -101,32 +101,6 @@ function createBingoServer(options = {}) {
     return next();
   }
 
-  app.post('/api/register', async (req, res) => {
-    try {
-      const { username, password } = req.body || {};
-      const result = await db.register(username, password);
-      if (!result.ok) {
-        return res.status(400).json(result);
-      }
-      return res.status(201).json(result);
-    } catch (err) {
-      return res.status(500).json({ ok: false, reason: err.message });
-    }
-  });
-
-  app.post('/api/login', async (req, res) => {
-    try {
-      const { username, password } = req.body || {};
-      const result = await db.login(username, password);
-      if (!result.ok) {
-        return res.status(401).json(result);
-      }
-      return res.json(result);
-    } catch (err) {
-      return res.status(500).json({ ok: false, reason: err.message });
-    }
-  });
-
   app.get('/api/me', async (req, res) => {
     const user = await db.getUserByToken(extractToken(req));
     if (!user) {

@@ -218,16 +218,22 @@ test('End-to-end HTTP auth + WebSocket multiplayer round with 10 ETB pot and 10%
   const { port } = await srv.start();
   const baseUrl = `http://127.0.0.1:${port}`;
 
-  const reg1 = await fetch(`${baseUrl}/api/register`, {
+  // Manual password signup/login endpoints are disabled
+  const oldReg = await fetch(`${baseUrl}/api/register`, { method: 'POST' });
+  const oldLogin = await fetch(`${baseUrl}/api/login`, { method: 'POST' });
+  assert.equal(oldReg.status, 404);
+  assert.equal(oldLogin.status, 404);
+
+  const reg1 = await fetch(`${baseUrl}/api/register/telegram`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'PlayerOne', password: 'pw1234' })
+    body: JSON.stringify({ telegramId: '10001', phoneNumber: '+251911000001', username: 'PlayerOne' })
   }).then((r) => r.json());
 
-  const reg2 = await fetch(`${baseUrl}/api/register`, {
+  const reg2 = await fetch(`${baseUrl}/api/register/telegram`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'PlayerTwo', password: 'pw1234' })
+    body: JSON.stringify({ telegramId: '10002', phoneNumber: '+251911000002', username: 'PlayerTwo' })
   }).then((r) => r.json());
 
   assert.equal(reg1.ok, true);

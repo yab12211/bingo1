@@ -56,49 +56,21 @@
         </button>
         <div class="player-pill">
           <span id="connDot" class="conn-dot offline" title="Connection status"></span>
-          <span id="playerNameDisplay">Guest</span>
-          <button id="logoutBtn" class="btn btn-ghost btn-xs" type="button">Logout</button>
+          <span id="playerNameDisplay">Telegram Player</span>
         </div>
       </div>
     </header>
 
     <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-    <!-- Auth Modal (Register / Login) -->
+    <!-- Telegram Mini App Gate (No password/signup form) -->
     <div id="authModal" class="modal-backdrop">
       <div class="modal-card">
-        <div class="modal-badge">VIP 75-BALL LOUNGE</div>
-        <h2>Enter Royal Bingo</h2>
-        <p id="authModalDesc">Register to receive an <strong>unwithdrawable welcome bonus</strong> to play. Winnings are 100% withdrawable!</p>
-
-        <div class="auth-tabs">
-          <button id="tabRegister" class="auth-tab active" type="button">Register</button>
-          <button id="tabLogin" class="auth-tab" type="button">Login</button>
-        </div>
-
-        <form id="authForm">
-          <label for="authUsername">Username</label>
-          <input
-            id="authUsername"
-            type="text"
-            minlength="2"
-            maxlength="24"
-            placeholder="e.g. LuckyAce"
-            required
-            autocomplete="username"
-          />
-          <label for="authPassword">Password</label>
-          <input
-            id="authPassword"
-            type="password"
-            minlength="4"
-            placeholder="At least 4 characters"
-            required
-            autocomplete="current-password"
-          />
-          <p id="authError" class="auth-error hidden"></p>
-          <button id="authSubmitBtn" type="submit" class="btn btn-gold btn-lg">Register &amp; Play</button>
-        </form>
+        <div class="modal-badge">TELEGRAM MINI APP</div>
+        <h2 id="tgGateTitle">Connecting via Telegram...</h2>
+        <p id="tgGateMessage">
+          Verifying your Telegram session. No password needed.
+        </p>
       </div>
     </div>
 
