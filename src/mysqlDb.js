@@ -44,33 +44,45 @@ class MySQLDB {
       this.pool = mysql.createPool({
         uri: this.databaseUrl,
         ...(ssl ? { ssl } : {}),
+        connectTimeout: 20000,
         waitForConnections: true,
         connectionLimit: 10
       });
     } else {
       const { host, port, user, password, database, ssl } = this.connectionConfig;
-      if (database) {
-        const bootstrap = await mysql.createConnection({
-          host,
-          port,
-          user,
-          password,
-          ...(ssl ? { ssl } : {})
-        });
-        await bootstrap.query(`CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '')}\``);
-        await bootstrap.end();
-      }
-
-      this.pool = mysql.createPool({
+      const poolOpts = {
         host,
         port,
         user,
         password,
         database,
         ...(ssl ? { ssl } : {}),
+        connectTimeout: 20000,
         waitForConnections: true,
         connectionLimit: 10
-      });
+      };
+
+      this.pool = mysql.createPool(poolOpts);
+      try {
+        await this.pool.query('SELECT 1');
+      } catch (err) {
+        if (err && err.code === 'ER_BAD_DB_ERROR' && database) {
+          await this.pool.end().catch(() => {});
+          const bootstrap = await mysql.createConnection({
+            host,
+            port,
+            user,
+            password,
+            ...(ssl ? { ssl } : {}),
+            connectTimeout: 20000
+          });
+          await bootstrap.query(`CREATE DATABASE IF NOT EXISTS \`${database.replace(/`/g, '')}\``);
+          await bootstrap.end();
+          this.pool = mysql.createPool(poolOpts);
+        } else {
+          throw err;
+        }
+      }
     }
 
     await this.pool.query(`

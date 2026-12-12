@@ -24,7 +24,7 @@ function createDatabaseFromEnv(options = {}) {
         user: process.env.DB_USER || 'root',
         password: process.env.DB_PASSWORD || '',
         database: process.env.DB_NAME || 'bingo',
-        ssl: sslEnabled ? { rejectUnauthorized: false } : undefined
+        ssl: sslEnabled ? { minVersion: 'TLSv1.2', rejectUnauthorized: false } : undefined
       }
     });
   }
