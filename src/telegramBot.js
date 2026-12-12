@@ -85,15 +85,15 @@ class TelegramBingoBot {
     }
   }
 
+  
   async showMainMenu(chatId, telegramId, text) {
     const user = await this.db.getUserByTelegramId(telegramId);
     const rows = [];
 
     if (!user) {
       rows.push([{ text: '📝 Register' }]);
-    } else if (this.webAppUrl && this.webAppUrl.startsWith('https://')) {
-      rows.push([{ text: '🎮 Play', web_app: { url: this.webAppUrl } }]);
     } else {
+      // Normal keyboard button. The handler below sends the Web App button.
       rows.push([{ text: '🎮 Play' }]);
     }
 
@@ -103,9 +103,11 @@ class TelegramBingoBot {
 
     await this.sendMessage(chatId, text, {
       keyboard: rows,
-      resize_keyboard: true
+      resize_keyboard: true,
+      is_persistent: true
     });
   }
+
 
   async start() {
     if (!this.token) return;
@@ -194,32 +196,52 @@ class TelegramBingoBot {
       return;
     }
 
-    if (text === '🎮 Play') {
-      const user = await this.db.getUserByTelegramId(tgId);
-      if (!user) {
-        await this.showMainMenu(chatId, tgId, 'Please tap <b>📝 Register</b> first before playing.');
-        return;
-      }
-      if (this.webAppUrl) {
-        await this.bot.sendMessage(chatId, 'Welcome to Royal Bingo 75! 🎮', {
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: '🎮 Play Bingo',
-                  web_app: {
-                    url: this.webAppUrl
-                  }
-                }
-              ]
-            ]
+    
+    
+if (text === '🎮 Play') {
+  const user = await this.db.getUserByTelegramId(tgId);
+
+  if (!user) {
+    await this.showMainMenu(
+      chatId,
+      tgId,
+      'Please tap 📝 Register first before playing.'
+    );
+    return;
+  }
+
+  if (!this.webAppUrl || !this.webAppUrl.startsWith('https://')) {
+    console.error('Invalid WEBAPP_URL:', this.webAppUrl);
+
+    await this.sendMessage(
+      chatId,
+      'The game is temporarily unavailable. Please contact support.'
+    );
+    return;
+  }
+
+  console.log('Launching Telegram Mini App:', this.webAppUrl);
+
+  await this.sendMessage(
+    chatId,
+    'Welcome back to Royal Bingo 75! 🎮\n\nTap below to enter the arena:',
+    {
+      inline_keyboard: [
+        [
+          {
+            text: '🎮 Play Bingo',
+            web_app: {
+              url: this.webAppUrl
+            }
           }
-        });
-      } else {
-        await this.sendMessage(chatId, 'WEBAPP_URL is not configured yet.');
-      }
-      return;
+        ]
+      ]
     }
+  );
+
+  return;
+}
+
 
     if (text === '👛 Balance') {
       const user = await this.db.getUserByTelegramId(tgId);
