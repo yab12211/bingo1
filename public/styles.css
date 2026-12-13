@@ -1,10 +1,10 @@
 :root {
-  --bg: #070a14;
+  --bg: #f3f6ff;
   --surface: rgba(15, 21, 42, 0.86);
   --surface-2: rgba(23, 32, 62, 0.88);
   --border: rgba(148, 163, 184, 0.18);
   --border-gold: rgba(212, 175, 55, 0.42);
-  --text: #f3f6ff;
+  --text: #070a14;
   --muted: #9aa7cc;
 
   --gold-1: #bf953f;

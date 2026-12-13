@@ -34,7 +34,7 @@
     soundToggleBtn: $('soundToggleBtn'),
     voiceToggleBtn: $('voiceToggleBtn'),
     connDot: $('connDot'),
-    playerNameDisplay: $('playerNameDisplay'),
+    // playerNameDisplay: $('playerNameDisplay'),
     toastContainer: $('toastContainer'),
 
     authModal: $('authModal'),
@@ -511,7 +511,7 @@
     if (gameState.me) {
       toggleClass(els.authModal, 'hidden', true);
 
-      setText(els.playerNameDisplay, gameState.me.name || 'Player');
+      // setText(els.playerNameDisplay, gameState.me.name || 'Player');
 
       setText(
         els.balanceDisplay,
@@ -1441,6 +1441,7 @@
 
   els.soundToggleBtn?.addEventListener('click', () => {
     soundEnabled = !soundEnabled;
+    voiceEnabled = !voiceEnabled;
 
     els.soundToggleBtn.textContent =
       soundEnabled ? '🔊' : '🔇';
