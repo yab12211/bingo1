@@ -325,7 +325,7 @@ input:focus {
 /* Toasts */
 .toast-container {
   position: fixed;
-  top: 76px;
+  top: 40px;
   right: 20px;
   z-index: 90;
   display: flex;

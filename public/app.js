@@ -326,17 +326,24 @@
 
   function showToast(message, type = 'info') {
     if (!els.toastContainer) {
-      console.log(`[${type}] ${message}`);
-      return;
+        console.log(`[${type}] ${message}`);
+        return;
+    }
+
+    // Remove existing toast before adding a new one
+    const existingToast = document.getElementById('toast');
+    if (existingToast) {
+        existingToast.remove();
     }
 
     const toast = document.createElement('div');
+    toast.id = 'toast';
     toast.className = `toast ${type}`;
     toast.textContent = message;
 
     els.toastContainer.appendChild(toast);
 
-    setTimeout(() => toast.remove(), 4200);
+    setTimeout(() => toast.remove(), 3000);
   }
 
   function formatMmSs(ms) {
