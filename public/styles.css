@@ -1,10 +1,10 @@
 :root {
-  --bg: #f3f6ff;
+  --bg: #070a14;
   --surface: rgba(15, 21, 42, 0.86);
   --surface-2: rgba(23, 32, 62, 0.88);
   --border: rgba(148, 163, 184, 0.18);
   --border-gold: rgba(212, 175, 55, 0.42);
-  --text: #070a14;
+  --text: #f3f6ff;
   --muted: #9aa7cc;
 
   --gold-1: #bf953f;
@@ -1135,10 +1135,9 @@ input:focus {
   }
 
   .bingo-cta-wrap {
-    position: fixed;
+    position: relative;
     left: 12px;
     right: 12px;
-    top:10px;
     bottom: 12px;
     z-index: 50;
   }
