@@ -683,7 +683,7 @@
 
     const minPlayers = cfg.minPlayers ?? 2;
     const housePct = Math.round((cfg.houseFeeRate ?? 0.1) * 100);
-    const winPct = 100 - housePct;
+    const winPct = 100 ;
 
     // Subtitle was removed from the new HTML, so this is optional.
     const subtitleEl = document.querySelector('.subtitle');
@@ -699,7 +699,7 @@
 
     if (els.potPlayers) {
       els.potPlayers.textContent =
-        `${pot.playerCount} (${minPlayers} min)`;
+        `${pot.playerCount} (${minPlayers} minimum)`;
     }
 
     if (els.potPrize) {
@@ -735,7 +735,7 @@
     if (gameState.phase === 'WAITING') {
       setText(
         els.selectionHeading,
-        `Waiting for Players (${claimedCount} / ${minPlayers} min ready)`
+        `Waiting for Players (${claimedCount} / ${minPlayers} needed ready)`
       );
 
       setText(
